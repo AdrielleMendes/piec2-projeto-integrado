@@ -28,6 +28,7 @@ import useTelemetry from '../../hooks/useTelemetry';
 import CameraCard from './components/CameraCard';
 import SensorRow from './components/SensorRow';
 import SubscriptionDialog from './components/SubscriptionDialog';
+import UnlockDialog from './components/UnlockDialog';
 import { buildDashboardData, INITIAL_EVENTS } from './data';
 
 const NAV_ITEMS = [
@@ -199,6 +200,7 @@ export default function Central() {
   const [activeView, setActiveView] = useState('overview');
   const [mode, setMode] = useState('home');
   const [locked, setLocked] = useState(true);
+  const [unlockOpen, setUnlockOpen] = useState(false);
   const [subscriptionOpen, setSubscriptionOpen] = useState(false);
   const [selectedCamera, setSelectedCamera] = useState(null);
   const [streamPaused, setStreamPaused] = useState(false);
@@ -243,10 +245,26 @@ export default function Central() {
   };
 
   const handleToggleLock = () => {
-    const nextLocked = !locked;
-    setLocked(nextLocked);
-    addEvent(nextLocked ? 'Porta principal trancada' : 'Porta principal destrancada', 'door');
-    setToast(nextLocked ? 'Porta principal trancada com segurança.' : 'Porta principal destrancada.');
+    if (locked) {
+      setUnlockOpen(true);
+      return;
+    }
+    setLocked(true);
+    addEvent('Porta principal trancada', 'door');
+    setToast('Porta principal trancada com segurança.');
+  };
+
+  const handleUnlock = () => {
+    setLocked(false);
+    addEvent('Porta principal destrancada após validação biométrica simulada', 'door');
+    setToast('Identidade confirmada. Porta principal destrancada.');
+  };
+
+  const handleUnlockDenied = (reason) => {
+    addEvent(
+      reason === 'pin' ? 'Desbloqueio interrompido por tentativas de PIN' : 'Reconhecimento facial simulado recusado',
+      'door'
+    );
   };
 
   const handleOpenCamera = (camera) => {
@@ -521,6 +539,15 @@ export default function Central() {
         devices={selectedDevices}
         planName={activePlan}
       />
+
+      {unlockOpen && (
+        <UnlockDialog
+          onClose={() => setUnlockOpen(false)}
+          onUnlock={handleUnlock}
+          onDenied={handleUnlockDenied}
+          residentName={customerName}
+        />
+      )}
 
       {selectedCamera && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="camera-modal-title">
