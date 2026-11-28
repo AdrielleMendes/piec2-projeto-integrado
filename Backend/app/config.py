@@ -26,7 +26,10 @@ SESSION_SECRET = os.getenv("SESSION_SECRET", "")
 FERNET_KEY = os.getenv("FERNET_KEY", "")
 CORS_ORIGINS = [
     value.strip()
-    for value in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+    for value in os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:7100,http://127.0.0.1:7100",
+    ).split(",")
     if value.strip()
 ]
 MATCH_THRESHOLD = float(os.getenv("MATCH_THRESHOLD", "0.45"))
