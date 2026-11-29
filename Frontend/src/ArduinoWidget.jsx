@@ -1,31 +1,17 @@
-import React, { useEffect, useState } from 'react';
-import { io } from 'socket.io-client';
+import useTelemetry from './hooks/useTelemetry';
+
+const formatMeasurement = (value) => (
+  typeof value === 'number' && Number.isFinite(value) ? value.toFixed(1) : '--'
+);
 
 export default function ArduinoWidget() {
-  const [dados, setDados] = useState({ temperatura: '0.0', umidade: '0.0', fumaca: 0, presenca: false });
-  const [conectado, setConectado] = useState(false);
-  const [recebeuDados, setRecebeuDados] = useState(false);
-
-  useEffect(() => {
-    const socket = io('http://localhost:3001');
-
-    socket.on('connect', () => setConectado(true));
-    socket.on('disconnect', () => setConectado(false));
-
-    socket.on('dados-sensor', (data) => {
-      setRecebeuDados(true);
-      const temPresenca = data.distancia !== undefined && data.distancia > 0 && data.distancia < 30;
-
-      setDados({
-        temperatura: Number.isFinite(Number(data.temperatura)) ? Number(data.temperatura).toFixed(1) : '0.0',
-        umidade: Number.isFinite(Number(data.humidade)) ? Number(data.humidade).toFixed(1) : '0.0', 
-        fumaca: data.fumaca ?? 0,
-        presenca: data.presenca ?? temPresenca
-      });
-    });
-
-    return () => socket.disconnect();
-  }, []);
+  const { connected: conectado, reading } = useTelemetry();
+  const dados = {
+    temperatura: formatMeasurement(reading.temperatura),
+    umidade: formatMeasurement(reading.humidade),
+    fumaca: reading.fumaca ?? '--',
+    presenca: Boolean(reading.presenca),
+  };
 
   const isFumacaAlta = dados.fumaca > 400;
 
@@ -36,7 +22,7 @@ export default function ArduinoWidget() {
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
           <div>
             <h2 className="text-3xl font-extrabold text-slate-900 tracking-tight">NexGuard - Telemetria ao Vivo</h2>
-            <p className="text-slate-500 mt-2 text-lg">Telemetria via Socket.IO. Os valores só serão reais quando o controlador de sensores estiver conectado.</p>
+            <p className="text-slate-500 mt-2 text-lg">Monitorização de sensores em tempo real.</p>
           </div>
           <span className={`px-5 py-2 rounded-full text-sm font-bold tracking-wide shadow-sm flex items-center gap-2 ${
             conectado 
@@ -44,7 +30,7 @@ export default function ArduinoWidget() {
               : 'bg-red-100 text-red-800 border border-red-200'
           }`}>
             <span className={`w-2.5 h-2.5 rounded-full ${conectado ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'}`}></span>
-            {conectado ? (recebeuDados ? 'Telemetria recebida' : 'Gateway conectado · aguardando Arduino') : 'Gateway desconectado'}
+            {conectado ? 'Sistema Online' : 'Desconectado'}
           </span>
         </div>
 
