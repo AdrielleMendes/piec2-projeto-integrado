@@ -58,3 +58,57 @@ export function createLead(payload) {
     body: JSON.stringify(payload),
   });
 }
+
+export function fetchAdminStatus() {
+  return request('/api/v1/auth/admin/status');
+}
+
+export function setupAdmin(password) {
+  return request('/api/v1/auth/admin/setup', {
+    method: 'POST',
+    body: JSON.stringify({ password }),
+  });
+}
+
+export function loginAdmin(password) {
+  return request('/api/v1/auth/admin', {
+    method: 'POST',
+    body: JSON.stringify({ password }),
+  });
+}
+
+function authorizedRequest(path, token, options = {}) {
+  return request(path, {
+    ...options,
+    headers: { Authorization: `Bearer ${token}`, ...(options.headers || {}) },
+  });
+}
+
+export function fetchPeople(token) {
+  return authorizedRequest('/api/v1/people', token);
+}
+
+export function enrollPerson(payload, token) {
+  return authorizedRequest('/api/v1/people/enroll', token, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deletePerson(personId, token) {
+  return authorizedRequest(`/api/v1/people/${personId}`, token, { method: 'DELETE' });
+}
+
+export function verifyAccessPin(accessPin, token) {
+  return authorizedRequest('/api/v1/access/verify-pin', token, {
+    method: 'POST',
+    body: JSON.stringify({ access_pin: accessPin }),
+  });
+}
+
+export function recognizeAccess(payload, token) {
+  return authorizedRequest('/api/v1/access/recognize', token, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}

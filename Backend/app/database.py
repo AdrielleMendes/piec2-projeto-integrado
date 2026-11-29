@@ -48,6 +48,16 @@ CREATE TABLE IF NOT EXISTS access_events (
 );
 CREATE INDEX IF NOT EXISTS idx_access_events_created ON access_events(created_at);
 
+CREATE TABLE IF NOT EXISTS access_challenges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TEXT NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0 CHECK (used IN (0,1)),
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_access_challenges_token ON access_challenges(token_hash, used, expires_at);
+
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL,
@@ -116,6 +126,7 @@ class Database:
         finally:
             connection.close()
         self.purge_old_events(days=30)
+        self.purge_access_challenges()
 
     def purge_old_events(self, days: int = 30) -> None:
         with self.cursor() as cursor:
@@ -123,6 +134,45 @@ class Database:
                 "DELETE FROM access_events WHERE created_at < datetime('now', ?)",
                 (f"-{int(days)} days",),
             )
+
+    def purge_access_challenges(self) -> None:
+        with self.cursor() as cursor:
+            cursor.execute(
+                "DELETE FROM access_challenges WHERE used = 1 OR expires_at <= datetime('now')"
+            )
+
+    def get_setting(self, key: str) -> str | None:
+        with self.cursor() as cursor:
+            row = cursor.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+            return str(row["value"]) if row else None
+
+    def initialize_setting(self, key: str, value: str) -> bool:
+        """Grava uma configuração inicial uma única vez, mesmo com chamadas simultâneas."""
+        with self.cursor() as cursor:
+            cursor.execute(
+                "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
+                (key, value),
+            )
+            return cursor.rowcount == 1
+
+    def create_access_challenge(self, person_id: int, token_hash: str, ttl_seconds: int = 300) -> None:
+        with self.cursor() as cursor:
+            cursor.execute(
+                """INSERT INTO access_challenges (person_id, token_hash, expires_at)
+                   VALUES (?, ?, datetime('now', ?))""",
+                (person_id, token_hash, f"+{int(ttl_seconds)} seconds"),
+            )
+
+    def consume_access_challenge(self, token_hash: str) -> int | None:
+        """Consome atomicamente um desafio válido e devolve o morador vinculado."""
+        with self.cursor() as cursor:
+            row = cursor.execute(
+                """UPDATE access_challenges SET used = 1
+                   WHERE token_hash = ? AND used = 0 AND expires_at > datetime('now')
+                   RETURNING person_id""",
+                (token_hash,),
+            ).fetchone()
+            return int(row["person_id"]) if row else None
 
     @staticmethod
     def _fernet() -> Fernet:

@@ -1,14 +1,16 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ShieldCheck, AlertCircle, RefreshCw, CheckCircle2, PackageCheck, Package } from 'lucide-react';
 import DeviceCard from './components/DeviceCard';
 import CartSummary from './components/CartSummary';
 import AddressForm from './components/AddressForm';
+import AdminLogin from '../Central/components/AdminLogin';
 import { fetchDevices, createOrder } from '../../services/api';
 import { formatCurrency } from '../../utils/format';
 
 export default function Adesao() {
   const location = useLocation();
+  const navigate = useNavigate();
   const planName = location.state?.planName ?? null;
 
   const [devices, setDevices] = useState([]);
@@ -81,6 +83,12 @@ export default function Adesao() {
         .map((device) => ({ device, quantity: selection[device.id] })),
     [devices, selection]
   );
+  const hasSmartLock = selectedItems.some(({ device, quantity }) => device.id === 5 && device.category === 'fechadura' && quantity > 0);
+  const centralState = {
+    selectedDevices: selectedItems.map(({ device, quantity }) => ({ ...device, quantity })),
+    customerName: completedOrder?.customer_name,
+    planName,
+  };
 
   const { monthlyTotal, installationTotal } = useMemo(
     () =>
@@ -122,6 +130,10 @@ export default function Adesao() {
     setSubmitError(null);
   };
 
+  const handleAdminAuthenticated = (adminToken) => {
+    navigate('/central', { state: { ...centralState, adminToken } });
+  };
+
   const scrollToCheckout = () => {
     checkoutRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
@@ -159,19 +171,19 @@ export default function Adesao() {
               </div>
             </div>
 
+            {hasSmartLock && <AdminLogin embedded onAuthenticated={handleAdminAuthenticated} />}
+
             <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-              <Link
-                to="/central"
-                state={{
-                  selectedDevices: selectedItems.map(({ device, quantity }) => ({ ...device, quantity })),
-                  customerName: completedOrder.customer_name,
-                  planName,
-                }}
-                className="w-full sm:w-auto flex items-center justify-center gap-2 px-7 py-3.5 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-xl transition-all duration-300 shadow-lg shadow-blue-600/30 cursor-pointer text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
-              >
-                <ShieldCheck className="w-4 h-4" />
-                <span>Acessar Central de Controle</span>
-              </Link>
+              {!hasSmartLock && (
+                <Link
+                  to="/central"
+                  state={centralState}
+                  className="w-full sm:w-auto flex items-center justify-center gap-2 px-7 py-3.5 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-xl transition-all duration-300 shadow-lg shadow-blue-600/30 cursor-pointer text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Acessar Central de Controle</span>
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={handleReset}

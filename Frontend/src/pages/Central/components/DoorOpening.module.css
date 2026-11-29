@@ -1,0 +1,123 @@
+.wrapper {
+  padding: 16px 0;
+  text-align: center;
+}
+
+.successIcon {
+  display: flex;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  color: #6ee7b7;
+  background: rgb(52 211 153 / 10%);
+  animation: success-enter 280ms ease-out both;
+}
+
+.eyebrow {
+  margin-top: 14px;
+  color: #6ee7b7;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.title {
+  margin-top: 8px;
+  color: #f1f5f9;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.scene {
+  display: block;
+  width: min(100%, 560px);
+  aspect-ratio: 16 / 9;
+  margin: 20px auto 0;
+  overflow: hidden;
+  border: 1px solid rgb(148 163 184 / 16%);
+  border-radius: 16px;
+  background: #101923;
+  box-shadow: 0 22px 44px rgb(2 6 23 / 40%);
+}
+
+.message {
+  max-width: 448px;
+  margin: 16px auto 0;
+  color: #cbd5e1;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.physicalNotice {
+  max-width: 448px;
+  margin: 16px auto 0;
+  padding: 16px;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  color: #cbd5e1;
+  background: rgb(2 6 23 / 50%);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.physicalConfirmed {
+  border-color: rgb(52 211 153 / 25%);
+  color: #a7f3d0;
+  background: rgb(52 211 153 / 6%);
+}
+
+.completeButton {
+  display: inline-flex;
+  width: 100%;
+  max-width: 448px;
+  min-height: 48px;
+  margin-top: 20px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  color: #f8fafc;
+  background: #2563eb;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 180ms ease-out, transform 180ms ease-out;
+}
+
+.completeButton:hover {
+  background: #3b82f6;
+}
+
+.completeButton:active {
+  transform: scale(0.98);
+}
+
+.completeButton:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 3px;
+}
+
+@keyframes success-enter {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@media (max-width: 480px) {
+  .title {
+    font-size: 22px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .successIcon {
+    animation: none;
+  }
+
+  .completeButton {
+    transition: none;
+  }
+}

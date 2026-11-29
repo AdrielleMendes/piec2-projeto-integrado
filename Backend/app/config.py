@@ -33,6 +33,8 @@ CORS_ORIGINS = [
     if value.strip()
 ]
 MATCH_THRESHOLD = float(os.getenv("MATCH_THRESHOLD", "0.45"))
+DETECTOR_SCORE_THRESHOLD = float(os.getenv("DETECTOR_SCORE_THRESHOLD", "0.85"))
+MIN_FACE_BLUR_SCORE = float(os.getenv("MIN_FACE_BLUR_SCORE", "20"))
 MIN_FACE_SIZE = int(os.getenv("MIN_FACE_SIZE", "100"))
 MAX_IMAGE_BYTES = int(os.getenv("MAX_IMAGE_BYTES", str(4 * 1024 * 1024)))
 

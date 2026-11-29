@@ -28,19 +28,22 @@ import useTelemetry from '../../hooks/useTelemetry';
 import CameraCard from './components/CameraCard';
 import SensorRow from './components/SensorRow';
 import SubscriptionDialog from './components/SubscriptionDialog';
-import UnlockDialog from './components/UnlockDialog';
+import AdminLogin from './components/AdminLogin';
+import LockManagement from './components/LockManagement';
 import { buildDashboardData, INITIAL_EVENTS } from './data';
 
 const NAV_ITEMS = [
   { id: 'overview', label: 'Visão geral', icon: LayoutDashboard },
   { id: 'cameras', label: 'Câmeras', icon: Cctv },
   { id: 'devices', label: 'Dispositivos', icon: Radio },
+  { id: 'lock', label: 'Fechadura inteligente', icon: DoorClosed, requiresLock: true },
 ];
 
 const VIEW_TITLES = {
   overview: 'Visão geral',
   cameras: 'Câmeras da residência',
   devices: 'Dispositivos conectados',
+  lock: 'Fechadura inteligente',
 };
 
 function getLiveSensor(sensor, telemetry) {
@@ -97,7 +100,7 @@ function NavButton({ item, active, onClick, mobile = false }) {
       aria-current={active ? 'page' : undefined}
       className={`${
         mobile
-          ? 'flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl px-3 text-xs'
+          ? 'flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 text-center text-[11px] leading-tight'
           : 'flex min-h-12 w-full items-center gap-3 rounded-xl px-3.5 text-sm'
       } font-semibold transition duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 cursor-pointer ${
         active ? 'bg-blue-600 text-white shadow-lg shadow-blue-950/30' : 'text-slate-400 hover:bg-white/5 hover:text-slate-100'
@@ -150,7 +153,7 @@ function EmptyState({ type }) {
   );
 }
 
-function OtherDeviceRow({ device, locked, onToggleLock }) {
+function OtherDeviceRow({ device, locked, onOpenLock }) {
   const isLock = device.type === 'lock';
   const Icon = isLock ? LockKeyhole : Cpu;
   const status = isLock ? (locked ? 'Trancada' : 'Destrancada') : 'Online';
@@ -173,11 +176,10 @@ function OtherDeviceRow({ device, locked, onToggleLock }) {
       {isLock ? (
         <button
           type="button"
-          onClick={onToggleLock}
+          onClick={onOpenLock}
           className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-700 px-4 text-sm font-semibold text-slate-200 transition hover:border-slate-500 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 cursor-pointer"
         >
-          {locked ? <UnlockKeyhole className="h-4 w-4" /> : <LockKeyhole className="h-4 w-4" />}
-          {locked ? 'Destrancar' : 'Trancar'}
+          <UnlockKeyhole className="h-4 w-4" /> Verificar acesso
         </button>
       ) : <Wifi className="hidden h-5 w-5 text-slate-600 sm:block" />}
     </div>
@@ -200,15 +202,16 @@ export default function Central() {
   const [activeView, setActiveView] = useState('overview');
   const [mode, setMode] = useState('home');
   const [locked, setLocked] = useState(true);
-  const [unlockOpen, setUnlockOpen] = useState(false);
   const [subscriptionOpen, setSubscriptionOpen] = useState(false);
   const [selectedCamera, setSelectedCamera] = useState(null);
   const [streamPaused, setStreamPaused] = useState(false);
   const [toast, setToast] = useState('');
   const [events, setEvents] = useState(INITIAL_EVENTS);
+  const [adminToken, setAdminToken] = useState(location.state?.adminToken ?? null);
 
   const customerName = location.state?.customerName?.split(' ')[0] ?? 'João';
-  const hasLock = otherDevices.some((device) => device.type === 'lock');
+  const hasLock = selectedDevices.some((device) => device.id === 5 && device.category === 'fechadura' && (device.quantity ?? 1) > 0);
+  const visibleNavItems = NAV_ITEMS.filter((item) => !item.requiresLock || hasLock);
   const currentDate = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
   const liveSensors = sensors.map((sensor) => getLiveSensor(sensor, telemetry));
   const smokeAlert = telemetry.reading.fumaca != null && Number(telemetry.reading.fumaca) > 400;
@@ -244,27 +247,19 @@ export default function Central() {
     addEvent(nextMode === 'away' ? 'Modo Ausente ativado' : 'Modo Em Casa ativado', 'system');
   };
 
-  const handleToggleLock = () => {
-    if (locked) {
-      setUnlockOpen(true);
+  const handleAccessResult = (result) => {
+    if (result.door_opened) {
+      setLocked(false);
+      addEvent('Abertura física confirmada após PIN e reconhecimento facial', 'door');
+      setToast('Identidade confirmada e abertura física confirmada pelo controlador.');
       return;
     }
-    setLocked(true);
-    addEvent('Porta principal trancada', 'door');
-    setToast('Porta principal trancada com segurança.');
-  };
-
-  const handleUnlock = () => {
-    setLocked(false);
-    addEvent('Porta principal destrancada após validação biométrica simulada', 'door');
-    setToast('Identidade confirmada. Porta principal destrancada.');
-  };
-
-  const handleUnlockDenied = (reason) => {
-    addEvent(
-      reason === 'pin' ? 'Desbloqueio interrompido por tentativas de PIN' : 'Reconhecimento facial simulado recusado',
-      'door'
-    );
+    if (result.authorized) {
+      addEvent(`Identidade de ${result.person?.name ?? 'morador'} autorizada; nenhum relé acionado`, 'door');
+      setToast('Identidade confirmada. Nenhuma fechadura física foi acionada.');
+      return;
+    }
+    addEvent('Reconhecimento facial recusado pelo backend', 'door');
   };
 
   const handleOpenCamera = (camera) => {
@@ -283,6 +278,10 @@ export default function Central() {
     { icon: LockKeyhole, label: 'Acesso principal', value: hasLock ? (locked ? 'Trancado' : 'Aberto') : '—', detail: hasLock ? 'Fechadura inteligente' : 'Não instalado', tone: locked ? 'green' : 'blue' },
     { icon: Wifi, label: 'Telemetria', value: telemetry.connected ? 'Online' : 'Offline', detail: telemetry.lastUpdate ? 'Recebendo dados do Arduino' : 'Conexão com o servidor local', tone: telemetry.connected ? 'green' : 'red' },
   ];
+
+  if (hasLock && !adminToken) {
+    return <AdminLogin onAuthenticated={setAdminToken} />;
+  }
 
   return (
     <div className="min-h-dvh bg-[var(--nx-bg)] text-slate-200 lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
@@ -303,7 +302,7 @@ export default function Central() {
         </div>
 
         <nav className="mt-6 space-y-1.5" aria-label="Navegação da central">
-          {NAV_ITEMS.map((item) => (
+          {visibleNavItems.map((item) => (
             <NavButton key={item.id} item={item} active={activeView === item.id} onClick={changeView} />
           ))}
         </nav>
@@ -359,7 +358,7 @@ export default function Central() {
             </div>
           </div>
           <nav className="flex gap-1 px-3 pb-3 lg:hidden" aria-label="Navegação da central móvel">
-            {NAV_ITEMS.map((item) => (
+            {visibleNavItems.map((item) => (
               <NavButton key={item.id} item={item} active={activeView === item.id} onClick={changeView} mobile />
             ))}
           </nav>
@@ -521,7 +520,7 @@ export default function Central() {
                 {otherDevices.length ? (
                   <div className="space-y-3">
                     {otherDevices.map((device) => (
-                      <OtherDeviceRow key={device.id} device={device} locked={locked} onToggleLock={handleToggleLock} />
+                      <OtherDeviceRow key={device.id} device={device} locked={locked} onOpenLock={() => changeView('lock')} />
                     ))}
                   </div>
                 ) : (
@@ -530,6 +529,8 @@ export default function Central() {
               </section>
             </div>
           )}
+
+          {activeView === 'lock' && hasLock && <LockManagement adminToken={adminToken} onAccessResult={handleAccessResult} />}
         </main>
       </div>
 
@@ -539,15 +540,6 @@ export default function Central() {
         devices={selectedDevices}
         planName={activePlan}
       />
-
-      {unlockOpen && (
-        <UnlockDialog
-          onClose={() => setUnlockOpen(false)}
-          onUnlock={handleUnlock}
-          onDenied={handleUnlockDenied}
-          residentName={customerName}
-        />
-      )}
 
       {selectedCamera && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="camera-modal-title">
