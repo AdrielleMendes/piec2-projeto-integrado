@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { ArrowLeft, CheckCircle2, LoaderCircle, ScanFace, ShieldX } from 'lucide-react';
+import { ArrowLeft, LoaderCircle, ScanFace, ShieldX } from 'lucide-react';
 import { recognizeAccess } from '../../../services/api';
+import DoorOpening from './DoorOpening';
 import FaceCapture from './FaceCapture';
 
 export default function FaceVerification({ adminToken, challenge, onReset, onResult }) {
@@ -22,6 +23,7 @@ export default function FaceVerification({ adminToken, challenge, onReset, onRes
         challenge_token: challenge.challenge_token,
       }, adminToken);
       setResult(response);
+      setCapturedImage(null);
       onResult?.(response);
     } catch (requestError) {
       setError(requestError.message);
@@ -31,23 +33,31 @@ export default function FaceVerification({ adminToken, challenge, onReset, onRes
   };
 
   if (result) {
-    const authorized = result.authorized === true;
+    if (result.authorized === true) {
+      return (
+        <DoorOpening
+          personName={result.person?.name}
+          doorOpened={result.door_opened === true}
+          message={result.message}
+          onComplete={onReset}
+        />
+      );
+    }
+
     return (
       <section className="py-4 text-center" aria-live="polite" aria-labelledby="face-result-title">
-        <span className={`mx-auto flex h-20 w-20 items-center justify-center rounded-full ${authorized ? 'bg-emerald-400/10 text-emerald-300' : 'bg-red-400/10 text-red-300'}`}>
-          {authorized ? <CheckCircle2 className="h-11 w-11" /> : <ShieldX className="h-11 w-11" />}
+        <span className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-red-400/10 text-red-300">
+          <ShieldX className="h-11 w-11" />
         </span>
-        <p className={`mt-5 text-xs font-semibold uppercase tracking-[0.16em] ${authorized ? 'text-emerald-300' : 'text-red-300'}`}>
-          {authorized ? 'Acesso autorizado' : 'Acesso não autorizado'}
+        <p className="mt-5 text-xs font-semibold uppercase tracking-[0.16em] text-red-300">
+          Acesso não autorizado
         </p>
         <h3 id="face-result-title" className="mt-2 text-2xl font-bold text-white">
-          {authorized ? `Identidade confirmada${result.person?.name ? `, ${result.person.name.split(' ')[0]}` : ''}` : 'A porta permanece trancada'}
+          A porta permanece trancada
         </h3>
         <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-slate-300">{result.message}</p>
-        <div className={`mx-auto mt-5 max-w-md rounded-xl border p-4 text-sm ${result.door_opened ? 'border-emerald-400/20 bg-emerald-400/[0.06] text-emerald-200' : 'border-slate-700 bg-slate-950/50 text-slate-400'}`}>
-          {result.door_opened
-            ? 'O controlador confirmou o acionamento da fechadura física.'
-            : 'Nenhuma fechadura física foi acionada. A autorização de identidade não significa abertura física.'}
+        <div className="mx-auto mt-5 max-w-md rounded-xl border border-slate-700 bg-slate-950/50 p-4 text-sm text-slate-400">
+          Nenhuma fechadura física foi acionada. A autorização de identidade não significa abertura física.
         </div>
         <button type="button" onClick={onReset} className="mt-6 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white transition hover:bg-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 cursor-pointer">
           Concluir

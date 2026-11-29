@@ -62,10 +62,10 @@ export default function FaceCapture({ image, onChange, disabled = false, label =
     <div>
       <div className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl border border-slate-700 bg-slate-950">
         {image ? (
-          <img src={image} alt="Captura facial pronta para envio" className="h-full w-full object-cover" />
+          <img src={image} alt="Captura facial pronta para envio" className="h-full w-full -scale-x-100 object-cover" />
         ) : (
           <>
-            <video ref={videoRef} autoPlay playsInline muted aria-label="Pré-visualização da câmera" className={`h-full w-full object-cover ${cameraStatus === 'ready' ? 'block' : 'hidden'}`} />
+            <video ref={videoRef} autoPlay playsInline muted aria-label="Pré-visualização da câmera" className={`h-full w-full -scale-x-100 object-cover ${cameraStatus === 'ready' ? 'block' : 'hidden'}`} />
             {cameraStatus !== 'ready' && (
               <div className="flex flex-col items-center px-5 text-center text-slate-400">
                 {cameraStatus === 'error' ? <VideoOff className="h-9 w-9 text-red-300" /> : cameraStatus === 'requesting' ? <LoaderCircle className="h-9 w-9 animate-spin text-blue-300" /> : <Video className="h-9 w-9 text-slate-500" />}
