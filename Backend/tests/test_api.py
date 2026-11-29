@@ -302,6 +302,42 @@ class NexGuardApiTests(unittest.TestCase):
             )
         self.assertEqual(reused.status_code, 401, reused.text)
 
+    def test_10_delete_person_removes_biometry_challenges_and_pin(self) -> None:
+        created = self.enroll_mock_person("Morador Remocao", "112233", unit_vector(2))
+        self.assertEqual(created.status_code, 201, created.text)
+        person_id = created.json()["id"]
+        self.assertEqual(self.client.delete(f"/api/v1/people/{person_id}").status_code, 401)
+
+        challenge = self.client.post(
+            "/api/v1/access/verify-pin", headers=self.admin_headers(), json={"access_pin": "112233"}
+        )
+        self.assertTrue(challenge.json()["verified"])
+
+        removed = self.client.delete(f"/api/v1/people/{person_id}", headers=self.admin_headers())
+        self.assertEqual(removed.status_code, 204, removed.text)
+        people = self.client.get("/api/v1/people", headers=self.admin_headers()).json()
+        self.assertNotIn(person_id, [person["id"] for person in people])
+
+        connection = sqlite3.connect(os.environ["DATABASE_PATH"])
+        try:
+            templates = connection.execute(
+                "SELECT COUNT(*) FROM face_templates WHERE person_id = ?", (person_id,)
+            ).fetchone()[0]
+            challenges = connection.execute(
+                "SELECT COUNT(*) FROM access_challenges WHERE person_id = ?", (person_id,)
+            ).fetchone()[0]
+        finally:
+            connection.close()
+        self.assertEqual(templates, 0)
+        self.assertEqual(challenges, 0)
+
+        reused_pin = self.client.post(
+            "/api/v1/access/verify-pin", headers=self.admin_headers(), json={"access_pin": "112233"}
+        )
+        self.assertFalse(reused_pin.json()["verified"])
+        repeated = self.client.delete(f"/api/v1/people/{person_id}", headers=self.admin_headers())
+        self.assertEqual(repeated.status_code, 404, repeated.text)
+
 
 if __name__ == "__main__":
     unittest.main()

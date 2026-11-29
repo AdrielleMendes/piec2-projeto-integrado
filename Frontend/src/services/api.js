@@ -95,6 +95,10 @@ export function enrollPerson(payload, token) {
   });
 }
 
+export function deletePerson(personId, token) {
+  return authorizedRequest(`/api/v1/people/${personId}`, token, { method: 'DELETE' });
+}
+
 export function verifyAccessPin(accessPin, token) {
   return authorizedRequest('/api/v1/access/verify-pin', token, {
     method: 'POST',
