@@ -5,7 +5,6 @@ import Home from './pages/Home';
 import Planos from './pages/Planos';
 import Adesao from './pages/Adesao';
 import Central from './pages/Central';
-import ControleAcesso from './pages/ControleAcesso';
 
 function AppContent() {
   const location = useLocation();
@@ -19,7 +18,6 @@ function AppContent() {
         <Route path="/planos" element={<Planos />} />
         <Route path="/adesao" element={<Adesao />} />
         <Route path="/central" element={<Central />} />
-        <Route path="/controle-acesso" element={<ControleAcesso />} />
         <Route path="*" element={<Home />} />
       </Routes>
       {!isCentral && <Footer />}
