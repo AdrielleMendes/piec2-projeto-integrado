@@ -35,7 +35,7 @@ class FaceEngine:
         if not hasattr(cv2, "FaceDetectorYN") or not hasattr(cv2, "FaceRecognizerSF"):
             raise RuntimeError("Instale opencv-python-headless com suporte a FaceDetectorYN/FaceRecognizerSF.")
         self.detector = cv2.FaceDetectorYN.create(
-            str(detector_path), "", (320, 320), 0.90, 0.3, 5000
+            str(detector_path), "", (320, 320), config.DETECTOR_SCORE_THRESHOLD, 0.3, 5000
         )
         self.recognizer = cv2.FaceRecognizerSF.create(str(recognizer_path), "")
 
@@ -59,7 +59,7 @@ class FaceEngine:
             face = faces[0]
             x, y, face_width, face_height = [int(round(value)) for value in face[:4]]
             detector_score = float(face[-1])
-            if detector_score < 0.90 or min(face_width, face_height) < config.MIN_FACE_SIZE:
+            if detector_score < config.DETECTOR_SCORE_THRESHOLD or min(face_width, face_height) < config.MIN_FACE_SIZE:
                 raise FaceProcessingError("Rosto distante ou imagem de baixa qualidade.")
             x0, y0 = max(0, x), max(0, y)
             x1, y1 = min(width, x + face_width), min(height, y + face_height)
@@ -68,7 +68,7 @@ class FaceEngine:
                 raise FaceProcessingError("Não foi possível validar a região do rosto.")
             gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
             blur_score = float(cv2.Laplacian(gray, cv2.CV_64F).var())
-            if blur_score < 35:
+            if blur_score < config.MIN_FACE_BLUR_SCORE:
                 raise FaceProcessingError("Imagem desfocada. Mantenha o rosto imóvel e bem iluminado.")
             aligned = self.recognizer.alignCrop(frame, face)
             feature = self.recognizer.feature(aligned).reshape(-1).astype(np.float32)

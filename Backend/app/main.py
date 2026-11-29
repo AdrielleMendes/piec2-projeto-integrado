@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import secrets
 import struct
 import json
@@ -23,7 +24,15 @@ from .face_engine import (
     cosine_similarity,
     get_face_engine,
 )
-from .security import create_admin_token, hash_pin, require_admin, require_admin_or_device, verify_pin
+from .security import (
+    create_admin_token,
+    hash_admin_password,
+    hash_pin,
+    require_admin,
+    require_admin_or_device,
+    verify_admin_password,
+    verify_pin,
+)
 from .routes.leads import router as leads_router
 
 app = FastAPI(
@@ -46,6 +55,10 @@ app.include_router(leads_router)
 
 class AdminLogin(BaseModel):
     password: str = Field(min_length=1, max_length=256)
+
+
+class AdminSetup(BaseModel):
+    password: str = Field(min_length=8, max_length=256)
 
 
 class AdminLoginResponse(BaseModel):
@@ -77,8 +90,13 @@ class EnrollPayload(ImagePayload):
     consent_confirmed: bool
 
 
+class PinPayload(BaseModel):
+    access_pin: str = Field(min_length=4, max_length=8, pattern=r"^\d{4,8}$")
+
+
 class ScanPayload(ImagePayload):
     access_pin: str | None = Field(default=None, min_length=4, max_length=8, pattern=r"^\d{4,8}$")
+    challenge_token: str | None = Field(default=None, min_length=32, max_length=256)
 
 
 class AuthorizationUpdate(BaseModel):
@@ -170,15 +188,18 @@ def _store_event(decision: str, reason: str, person_id: int | None = None, door_
         )
 
 
-def _active_templates() -> list[tuple[dict, np.ndarray]]:
+def _active_templates(person_id: int | None = None) -> list[tuple[dict, np.ndarray]]:
     with db.cursor() as cursor:
-        rows = cursor.execute(
-            """SELECT f.id AS face_id, f.person_id, f.embedding_encrypted, f.dimension,
-                      p.name, p.pin_hash
-               FROM face_templates f
-               JOIN people p ON p.id = f.person_id
-               WHERE f.active = 1 AND p.authorized = 1"""
-        ).fetchall()
+        query = """SELECT f.id AS face_id, f.person_id, f.embedding_encrypted, f.dimension,
+                          p.name, p.pin_hash
+                   FROM face_templates f
+                   JOIN people p ON p.id = f.person_id
+                   WHERE f.active = 1 AND p.authorized = 1"""
+        parameters: tuple[int, ...] = ()
+        if person_id is not None:
+            query += " AND p.id = ?"
+            parameters = (person_id,)
+        rows = cursor.execute(query, parameters).fetchall()
     templates: list[tuple[dict, np.ndarray]] = []
     for row in rows:
         vector = db.decrypt_embedding(row["embedding_encrypted"], row["dimension"])
@@ -186,10 +207,32 @@ def _active_templates() -> list[tuple[dict, np.ndarray]]:
     return templates
 
 
+def _pin_is_unique(pin: str) -> bool:
+    with db.cursor() as cursor:
+        rows = cursor.execute("SELECT pin_hash FROM people").fetchall()
+    return all(not verify_pin(pin, row["pin_hash"]) for row in rows)
+
+
+def _person_for_pin(pin: str) -> dict | None:
+    """Só identifica um morador quando exatamente um PIN autorizado confere."""
+    with db.cursor() as cursor:
+        rows = cursor.execute(
+            "SELECT id, name, pin_hash FROM people WHERE authorized = 1"
+        ).fetchall()
+    matches = [row for row in rows if verify_pin(pin, row["pin_hash"])]
+    if len(matches) != 1:
+        return None
+    return {"person_id": int(matches[0]["id"]), "name": matches[0]["name"]}
+
+
+def _challenge_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
 @app.on_event("startup")
 async def startup() -> None:
-    if not config.ADMIN_API_KEY or not config.SESSION_SECRET or not config.FERNET_KEY:
-        raise RuntimeError("Configure ADMIN_API_KEY, SESSION_SECRET e FERNET_KEY no .env antes de iniciar a API.")
+    if not config.SESSION_SECRET or not config.FERNET_KEY:
+        raise RuntimeError("Configure SESSION_SECRET e FERNET_KEY no .env antes de iniciar a API.")
     db._fernet()  # valida a chave criptográfica antes de aceitar cadastros.
     if config.PHYSICAL_UNLOCK_ENABLED:
         if not config.DEVICE_API_KEY or not config.LIVENESS_DEVICE_KEY:
@@ -276,15 +319,39 @@ async def health() -> dict:
     }
 
 
-@app.post("/api/v1/auth/admin", response_model=AdminLoginResponse)
-async def admin_login(payload: AdminLogin) -> AdminLoginResponse:
-    if not config.ADMIN_API_KEY or not secrets.compare_digest(payload.password, config.ADMIN_API_KEY):
-        raise HTTPException(status_code=401, detail="Credenciais administrativas inválidas.")
+def _new_admin_token() -> AdminLoginResponse:
     try:
-        token = create_admin_token()
+        return AdminLoginResponse(access_token=create_admin_token())
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return AdminLoginResponse(access_token=token)
+
+
+@app.get("/api/v1/auth/admin/status")
+async def admin_status() -> dict:
+    return {"setup_required": db.get_setting("admin_password_hash") is None}
+
+
+@app.post("/api/v1/auth/admin/setup", status_code=status.HTTP_201_CREATED, response_model=AdminLoginResponse)
+async def admin_setup(payload: AdminSetup) -> AdminLoginResponse:
+    password_hash = hash_admin_password(payload.password)
+    if not db.initialize_setting("admin_password_hash", password_hash):
+        raise HTTPException(status_code=409, detail="A senha administrativa já foi criada. Faça login para continuar.")
+    return _new_admin_token()
+
+
+@app.post("/api/v1/auth/admin", response_model=AdminLoginResponse)
+async def admin_login(payload: AdminLogin) -> AdminLoginResponse:
+    stored_hash = db.get_setting("admin_password_hash")
+    if stored_hash:
+        valid = verify_admin_password(payload.password, stored_hash)
+    else:
+        valid = bool(
+            config.ADMIN_API_KEY
+            and secrets.compare_digest(payload.password, config.ADMIN_API_KEY)
+        )
+    if not valid:
+        raise HTTPException(status_code=401, detail="Credenciais administrativas inválidas.")
+    return _new_admin_token()
 
 
 @app.get("/api/v1/people")
@@ -300,6 +367,8 @@ async def list_people(_: None = Depends(require_admin)) -> list[dict]:
 async def enroll_person(payload: EnrollPayload, _: None = Depends(require_admin)) -> dict:
     if not payload.consent_confirmed:
         raise HTTPException(status_code=400, detail="É necessário confirmar o consentimento para o cadastro biométrico.")
+    if not _pin_is_unique(payload.access_pin):
+        raise HTTPException(status_code=409, detail="Este PIN já está em uso. Escolha outro PIN pessoal.")
 
     image = _decode_image(payload.image_base64)
     feature = None
@@ -357,16 +426,44 @@ async def delete_person(person_id: int, _: None = Depends(require_admin)) -> Non
             raise HTTPException(status_code=404, detail="Pessoa não encontrada.")
 
 
+@app.post("/api/v1/access/verify-pin")
+async def verify_access_pin(
+    payload: PinPayload,
+    _: str = Depends(require_admin_or_device),
+) -> dict:
+    person = _person_for_pin(payload.access_pin)
+    if person is None:
+        return {
+            "verified": False,
+            "message": "PIN incorreto ou não disponível. A porta permanece trancada.",
+        }
+
+    token = secrets.token_urlsafe(32)
+    db.create_access_challenge(person["person_id"], _challenge_hash(token))
+    return {
+        "verified": True,
+        "challenge_token": token,
+        "expires_in": 300,
+        "message": "PIN confirmado. Prossiga para o reconhecimento facial.",
+    }
+
+
 @app.post("/api/v1/access/recognize")
 async def recognize_access(
     payload: ScanPayload,
     actor: str = Depends(require_admin_or_device),
     x_liveness_token: str | None = Header(default=None),
 ) -> dict:
+    challenge_person_id = None
+    if payload.challenge_token:
+        challenge_person_id = db.consume_access_challenge(_challenge_hash(payload.challenge_token))
+        if challenge_person_id is None:
+            _store_event("denied", "invalid_or_expired_challenge")
+            raise HTTPException(status_code=401, detail="Desafio de acesso inválido, expirado ou já utilizado. Digite o PIN novamente.")
+
     raw_image = _decode_image(payload.image_base64)
     probe = None
     matched_person: dict | None = None
-    matched_score = -1.0
     try:
         try:
             result = get_face_engine().embedding_from_bytes(raw_image)
@@ -378,7 +475,7 @@ async def recognize_access(
             _store_event("system_error", "face_engine_unavailable")
             raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-        templates = _active_templates()
+        templates = _active_templates(person_id=challenge_person_id)
         best: tuple[dict, float] | None = None
         second_best = -1.0
         for person, vector in templates:
@@ -411,7 +508,10 @@ async def recognize_access(
             }
 
         matched_person = best[0]
-        if not payload.access_pin or not verify_pin(payload.access_pin, matched_person["pin_hash"]):
+        pin_verified = challenge_person_id == int(matched_person["person_id"])
+        if not pin_verified and (
+            not payload.access_pin or not verify_pin(payload.access_pin, matched_person["pin_hash"])
+        ):
             _store_event("denied", "invalid_or_missing_pin", int(matched_person["person_id"]))
             return {
                 "authorized": False,

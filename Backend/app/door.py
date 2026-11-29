@@ -10,7 +10,7 @@ from . import config
 async def unlock_door(*, liveness_verified: bool) -> tuple[bool, str]:
     """Aciona a fechadura após identidade, PIN e confirmação do dispositivo de presença."""
     if not config.PHYSICAL_UNLOCK_ENABLED:
-        return False, "simulação: acionamento físico desativado"
+        return False, "acionamento físico desativado; nenhum relé foi acionado"
     if not liveness_verified:
         return False, "presença ao vivo não confirmada pelo dispositivo confiável; porta mantida trancada"
 
